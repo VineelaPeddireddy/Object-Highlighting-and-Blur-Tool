@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Image Highlight & Blur Tool</title>
+
+    <style>
+        body {
+            font-family: Arial;
+            background: #eef2f7;
+            text-align: center;
+        }
+
+        h2 {
+            margin-top: 20px;
+        }
+
+        .toolbar {
+            margin: 15px;
+        }
+
+        button {
+            padding: 10px 15px;
+            margin: 5px;
+            border: none;
+            background: #4a90e2;
+            color: white;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #357abd;
+        }
+
+        canvas {
+            border: 2px solid #333;
+            margin-top: 10px;
+            cursor: crosshair;
+            max-width: 90%;
+            touch-action: none; /* prevent scroll on mobile */
+        }
+    </style>
+</head>
+
+<body>
+
+<h2>Object Highlighting & Blur Tool</h2>
+
+<input type="file" id="upload">
+
+<div class="toolbar">
+    <button onclick="setMode('highlight')">Highlight</button>
+    <button onclick="setMode('blur')">Blur</button>
+    <button onclick="clearCanvas()">Clear</button>
+    <button onclick="downloadImage()">Download</button>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let img = new Image();
+let mode = "highlight";
+
+let startX, startY, currentX, currentY;
+let isDrawing = false;
+
+let lastTouchX = 0;
+let lastTouchY = 0;
+
+// ================= IMAGE UPLOAD =================
+document.getElementById("upload").onchange = function(e) {
+    const file = e.target.files[0];
+
+    img.src = URL.createObjectURL(file);
+
+    img.onload = () => {
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+    };
+};
+
+// ================= MODE =================
+function setMode(m) {
+    mode = m;
+}
+
+// ================= MOUSE =================
+canvas.onmousedown = (e) => {
+    startX = e.offsetX;
+    startY = e.offsetY;
+    isDrawing = true;
+};
+
+canvas.onmousemove = (e) => {
+    if (!isDrawing) return;
+
+    currentX = e.offsetX;
+    currentY = e.offsetY;
+
+    redrawImage();
+    ctx.strokeStyle = "red";
+    ctx.strokeRect(startX, startY, currentX - startX, currentY - startY);
+};
+
+canvas.onmouseup = (e) => {
+    if (!isDrawing) return;
+
+    applyEffect(e.offsetX, e.offsetY);
+};
+
+// ================= TOUCH =================
+canvas.ontouchstart = (e) => {
+    e.preventDefault();
+
+    const rect = canvas.getBoundingClientRect();
+    let scaleX = canvas.width / rect.width;
+    let scaleY = canvas.height / rect.height;
+
+    startX = (e.touches[0].clientX - rect.left) * scaleX;
+    startY = (e.touches[0].clientY - rect.top) * scaleY;
+
+    isDrawing = true;
+};
+
+canvas.ontouchmove = (e) => {
+    if (!isDrawing) return;
+
+    e.preventDefault();
+
+    const rect = canvas.getBoundingClientRect();
+    let scaleX = canvas.width / rect.width;
+    let scaleY = canvas.height / rect.height;
+
+    currentX = (e.touches[0].clientX - rect.left) * scaleX;
+    currentY = (e.touches[0].clientY - rect.top) * scaleY;
+
+    lastTouchX = currentX;
+    lastTouchY = currentY;
+
+    redrawImage();
+    ctx.strokeStyle = "red";
+    ctx.strokeRect(startX, startY, currentX - startX, currentY - startY);
+};
+
+canvas.ontouchend = () => {
+    if (!isDrawing) return;
+
+    applyEffect(lastTouchX, lastTouchY);
+};
+
+// ================= APPLY EFFECT =================
+function applyEffect(endX, endY) {
+
+    startX = Math.floor(startX);
+    startY = Math.floor(startY);
+    endX = Math.floor(endX);
+    endY = Math.floor(endY);
+
+    let x = Math.max(0, Math.min(startX, endX));
+    let y = Math.max(0, Math.min(startY, endY));
+    let w = Math.abs(endX - startX);
+    let h = Math.abs(endY - startY);
+
+    if (w < 5 || h < 5) return;
+
+    if (x + w > canvas.width) w = canvas.width - x;
+    if (y + h > canvas.height) h = canvas.height - y;
+
+    if (mode === "highlight") {
+        ctx.fillStyle = "rgba(255,255,0,0.4)";
+        ctx.fillRect(x, y, w, h);
+    } else {
+        pixelBlur(x, y, w, h);
+    }
+
+    isDrawing = false;
+}
+
+// ================= REDRAW =================
+function redrawImage() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0);
+}
+
+// ================= BLUR =================
+function pixelBlur(x, y, w, h) {
+
+    let imageData = ctx.getImageData(x, y, w, h);
+    let data = imageData.data;
+
+    let pixelSize = 10;
+
+    for (let yy = 0; yy < h; yy += pixelSize) {
+        for (let xx = 0; xx < w; xx += pixelSize) {
+
+            let r = 0, g = 0, b = 0, count = 0;
+
+            for (let dy = 0; dy < pixelSize; dy++) {
+                for (let dx = 0; dx < pixelSize; dx++) {
+
+                    let px = ((yy + dy) * w + (xx + dx)) * 4;
+
+                    if (px < data.length) {
+                        r += data[px];
+                        g += data[px + 1];
+                        b += data[px + 2];
+                        count++;
+                    }
+                }
+            }
+
+            r /= count;
+            g /= count;
+            b /= count;
+
+            for (let dy = 0; dy < pixelSize; dy++) {
+                for (let dx = 0; dx < pixelSize; dx++) {
+
+                    let px = ((yy + dy) * w + (xx + dx)) * 4;
+
+                    if (px < data.length) {
+                        data[px] = r;
+                        data[px + 1] = g;
+                        data[px + 2] = b;
+                    }
+                }
+            }
+        }
+    }
+
+    ctx.putImageData(imageData, x, y);
+}
+
+// ================= CLEAR =================
+function clearCanvas() {
+    redrawImage();
+}
+
+// ================= DOWNLOAD =================
+function downloadImage() {
+    const link = document.createElement('a');
+    link.download = 'edited.png';
+    link.href = canvas.toDataURL();
+    link.click();
+}
+</script>
+
+</body>
+</html>
